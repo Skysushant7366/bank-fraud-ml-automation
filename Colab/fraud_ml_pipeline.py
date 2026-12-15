@@ -1,7 +1,7 @@
 # ============================================================
 # CELL 1: GCP Authentication, Imports & BigQuery Client
 # ============================================================
-# 🔥 GitHub Actions (OIDC) ke liye JSON key ki zaroorat nahi! Workload Identity use hogi.
+# GitHub Actions (OIDC): no JSON key needed, Workload Identity is used.
 import google.auth
 from google.cloud import bigquery
 import pandas as pd
@@ -12,7 +12,7 @@ from sklearn.ensemble import IsolationForest
 from scipy.stats import poisson
 warnings.filterwarnings("ignore")
 
-# GitHub Actions apne aap credentials utha lega
+# GitHub Actions picks up credentials automatically
 credentials, project_id = google.auth.default()
 client = bigquery.Client(project=project_id, credentials=credentials)
 print('✅ BigQuery connected via Workload Identity!')
@@ -21,13 +21,13 @@ project_id = 'live-fraud-detection'
 print('✅ BigQuery ready!')
 
 # ============================================================
-# CELL 2: Extract AI Predictions from v17
+# CELL 2: Extract AI Predictions from v18
 # ============================================================
-print("⏳ Extracting AI Predictions from v17...")
+print("⏳ Extracting AI Predictions from v18...")
 query = """
 SELECT *
 FROM ML.PREDICT(
-    MODEL `live-fraud-detection.fraud_data_lake.sushant_xgboost_fraud_model_v17`,
+    MODEL `live-fraud-detection.fraud_data_lake.sushant_xgboost_fraud_model_v18`,
     (SELECT * FROM `live-fraud-detection.fraud_data_lake.gold_fraud_mart`
      WHERE transaction_timestamp >= (
        SELECT TIMESTAMP_SUB(MAX(transaction_timestamp), INTERVAL 15 DAY)
@@ -245,28 +245,28 @@ def build_reason(row):
 df['risk_reason'] = df.apply(build_reason, axis=1)
 
 # ============================================================
-# 🔥🔥🔥 UPDATED CONDITIONS: NO MANUAL REVIEW (ALL MERGED INTO OTP)
+# DECISION CONDITIONS: NO MANUAL REVIEW (ALL MERGED INTO OTP)
 # ============================================================
 conditions = [
-    # 🟥 DEFCON 1: CRITICAL BLOCK (Unchanged - 100% Precision)
+    # DEFCON 1: CRITICAL BLOCK
     (df['ai_fraud_score'] >= 0.75) | (df['composite_risk_score'] >= 75),
 
-    # 🟨 DEFCON 2: REQUIRE OTP (Now absorbs all previous Manual Review cases)
+    # DEFCON 2: REQUIRE OTP (absorbs all former manual-review cases)
     (df['ai_fraud_score'] >= df['ai_fraud_score'].quantile(0.80)) |
     (df['composite_risk_score'] >= 45) |
     (df['stat_is_velocity_anomaly'] == 1) |
     (df['stat_is_fraud_ring'] == 1) |
-    # 🔥 Merged from old DEFCON 3:
-    (df['stat_signal_count'] >= 2) |      # ⬅️ Ye 2, 3, 4, 5... sab ko cover kar lega
-    ((df['stat_is_iso_anomaly'] == 1) & (df['stat_is_maha_anomaly'] == 1)),  # ⬅️ Iso + Maha combo
+    # Merged from old DEFCON 3:
+    (df['stat_signal_count'] >= 2) |      # covers 2, 3, 4, 5+ signals
+    ((df['stat_is_iso_anomaly'] == 1) & (df['stat_is_maha_anomaly'] == 1)),  # Iso + Maha combo
 ]
 
-# 🔥 SIRF 2 DECISIONS AB: BLOCK, OTP (Manual Review Khatam)
+# Only 2 decisions now: BLOCK, OTP (everything else is CLEAR)
 choices = ['🔴 DEFCON 1: CRITICAL BLOCK', '🟡 DEFCON 2: REQUIRE OTP']
 df['final_ciso_decision'] = np.select(conditions, choices, default='🟢 DEFCON 4: CLEAR')
 
 # ============================================================
-# 🧹 Cleanup & Upload to BigQuery
+# Cleanup & Upload to BigQuery
 # ============================================================
 drop_cols = ['group_key', 'group_size', 'prev_merchant', 'behavior_path',
              'first_digit', 'txn_hour', 'stat_iso_raw']
@@ -288,9 +288,6 @@ print(df.groupby(['final_ciso_decision', 'is_fraud']).size())
 print("\n📊 Risk Band:")
 print(df['risk_band'].value_counts())
 
-# 🔥 Ab Manual Review print nahi karenge kyunki hai hi nahi!
-# Sirf OTP aur CLEAR ka output dekhna hai.
-
 total_fraud = df['is_fraud'].sum()
 print(f"\n📊 Total Frauds in Holdout Set: {total_fraud}")
 print("\n📊 AI Score Threshold Analysis:")
@@ -303,18 +300,19 @@ for q in [0.85, 0.90, 0.93, 0.95, 0.97]:
 print("\n📊 Signal Count Distribution:")
 print(df['stat_signal_count'].value_counts().sort_index())
 
-# 🎯 Final Business Summary
+# Final Business Summary
 block_frauds = df[(df['final_ciso_decision'] == '🔴 DEFCON 1: CRITICAL BLOCK') & (df['is_fraud'] == 1)].shape[0]
+block_total = df[df['final_ciso_decision'] == '🔴 DEFCON 1: CRITICAL BLOCK'].shape[0]
 otp_frauds = df[(df['final_ciso_decision'] == '🟡 DEFCON 2: REQUIRE OTP') & (df['is_fraud'] == 1)].shape[0]
 clear_frauds = df[(df['final_ciso_decision'] == '🟢 DEFCON 4: CLEAR') & (df['is_fraud'] == 1)].shape[0]
 clear_total = df[df['final_ciso_decision'] == '🟢 DEFCON 4: CLEAR'].shape[0]
 
 print("\n" + "="*60)
-print("🎯 FINAL BUSINESS SUMMARY (v17 - NO MANUAL REVIEW):")
+print("🎯 FINAL BUSINESS SUMMARY (v18 - NO MANUAL REVIEW):")
 print("="*60)
-print(f"🔴 DEFCON 1 (Block):        {block_frauds} frauds blocked (0 False Positives!)")
+print(f"🔴 DEFCON 1 (Block):        {block_frauds} frauds blocked ({block_total - block_frauds} False Positives)")
 print(f"🟡 DEFCON 2 (OTP):          {otp_frauds} frauds caught via OTP")
 print(f"🟢 DEFCON 4 (CLEAR):        {clear_frauds} frauds missed (Out of {clear_total} total clear txns)")
 print(f"📈 OVERALL FRAUD RECALL:    {(block_frauds + otp_frauds) / total_fraud * 100:.1f}%")
-print(f"👥 MANUAL REVIEW EFFORT:    0 rows (Team is FREE!)")
+print(f"👥 MANUAL REVIEW EFFORT:    0 rows")
 print("="*60)
