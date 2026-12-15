@@ -1,10 +1,10 @@
 -- ==============================================================
---  MODEL NAME          : sushant_xgboost_fraud_model_v17
+--  MODEL NAME          : sushant_xgboost_fraud_model_v18
 --  DESCRIPTION         : XGBoost with 5 new behavioral features
---  CREATED ON          : 2026-07-27
+--  CREATED ON          : 2026-11-14
 -- ==============================================================
 
-CREATE OR REPLACE MODEL `live-fraud-detection.fraud_data_lake.sushant_xgboost_fraud_model_v17`
+CREATE OR REPLACE MODEL `live-fraud-detection.fraud_data_lake.sushant_xgboost_fraud_model_v18`
 OPTIONS(
     model_type            = 'BOOSTED_TREE_CLASSIFIER',
     input_label_cols      = ['is_fraud'],
@@ -44,7 +44,7 @@ SELECT
     zip_mismatch,
     is_fresh_account,
 
-    -- 🚀 New Behavioral Features (v17)
+    -- 🚀 New Behavioral Features (v18)
     velocity_1h,
     velocity_24h,
     time_since_last_txn,
